@@ -100,7 +100,9 @@ final class SessionPersistenceController: SessionPersistenceStoring {
         let query = try keychainQuery()
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            logger.error("Keychain delete failed: \(status, privacy: .public)")
+            // Blank the item so a later restore fails to decode it instead of importing the old session.
+            let blankStatus = SecItemUpdate(query as CFDictionary, [kSecValueData as String: Data()] as CFDictionary)
+            logger.error("Keychain delete failed: \(status, privacy: .public); blanking: \(blankStatus, privacy: .public)")
             throw SessionPersistenceError.keychainError(status)
         }
         logger.debug("Session snapshot cleared from Keychain")
