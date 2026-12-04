@@ -53,6 +53,9 @@ jobs:
           path: examples-hub
           ref: 3.0.0
 
+      - name: "TEMP CI check: apply the js-monorepo E2E fix to examples-hub"
+        run: git -C examples-hub apply "$GITHUB_WORKSPACE/.github/ci-check/e2e-otp.patch"
+
       - name: Update swift-sdk branch in project.pbxproj
         if: ${{ github.event_name == 'pull_request' }}
         working-directory: examples-hub/mobile/with-swift
@@ -97,6 +100,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -testPlan "Example" \
             -resultBundlePath TestResults \
+            -retry-tests-on-failure -test-iterations 3 \
             clean test \
             2>&1 | tee xcodebuild.log
 

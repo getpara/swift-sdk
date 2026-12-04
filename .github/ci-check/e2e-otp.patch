@@ -1,0 +1,92 @@
+diff --git a/mobile/with-swift/example/Wallet/WalletsView.swift b/mobile/with-swift/example/Wallet/WalletsView.swift
+index 7c9a72d2c..03bd7b345 100644
+--- a/mobile/with-swift/example/Wallet/WalletsView.swift
++++ b/mobile/with-swift/example/Wallet/WalletsView.swift
+@@ -522,11 +522,12 @@ struct WalletsView: View {
+                     
+                     Button("Logout") {
+                         Task {
++                            // Show sign-in only after logout succeeds, so a new sign-in can't start over the old session.
+                             do {
++                                try await paraManager.logout()
+                                 await MainActor.run {
+                                     appRootManager.setAuthenticated(false)
+                                 }
+-                                try await paraManager.logout()
+                             } catch {
+                                 // Handle logout error - could show an alert or log the error
+                                 print("Logout failed: \(error.localizedDescription)")
+diff --git a/mobile/with-swift/exampleUITests/EVMWalletUITests.swift b/mobile/with-swift/exampleUITests/EVMWalletUITests.swift
+index e91f48323..1167bca2d 100644
+--- a/mobile/with-swift/exampleUITests/EVMWalletUITests.swift
++++ b/mobile/with-swift/exampleUITests/EVMWalletUITests.swift
+@@ -8,7 +8,8 @@ import XCTest
+ 
+ final class EVMWalletUITests: XCTestCase {
+     private var app: XCUIApplication!
+-    private let testEmail = "evmtesting@test.getpara.com"
++    // A user new to this run. A shared user has wallets from other apps, so the portal stops to ask which to use.
++    private let testEmail = "evm\(Int(Date().timeIntervalSince1970))@test.getpara.com"
+ 
+     // MARK: - Lifecycle
+ 
+diff --git a/mobile/with-swift/exampleUITests/SharedTestHelpers.swift b/mobile/with-swift/exampleUITests/SharedTestHelpers.swift
+index c58b68af8..7f4ad26c2 100644
+--- a/mobile/with-swift/exampleUITests/SharedTestHelpers.swift
++++ b/mobile/with-swift/exampleUITests/SharedTestHelpers.swift
+@@ -199,35 +199,28 @@ enum TestHelper {
+         XCTAssertTrue(webViewAppeared, "Safari web view failed to load for One-Click verification.")
+         guard webViewAppeared else { return }
+ 
+-        var otpFields = webView.textFields.allElementsBoundByIndex + webView.secureTextFields.allElementsBoundByIndex
+-        let otpDeadline = Date().addingTimeInterval(TestConstants.longTimeout)
+-        while otpFields.isEmpty && Date() < otpDeadline {
+-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+-            otpFields = webView.textFields.allElementsBoundByIndex + webView.secureTextFields.allElementsBoundByIndex
+-        }
++        // The portal's code input is a single <input maxlength="6"> drawn as six slots, so type the whole code into it.
++        // It stays disabled until the portal has sent the code.
++        let otpField = webView.textFields.firstMatch
++        let otpFieldEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: otpField)
++        let otpFieldReady = XCTWaiter.wait(for: [otpFieldEnabled], timeout: TestConstants.longTimeout) == .completed
++        XCTAssertTrue(otpFieldReady, "OTP input was not found or never enabled in One-Click web view.")
++        guard otpFieldReady else { return }
++        otpField.tap()
++        otpField.typeText(otpCode)
+ 
+-        let hasOtpFields = !otpFields.isEmpty
+-        XCTAssertTrue(hasOtpFields, "OTP input fields were not found in One-Click web view.")
+-        guard hasOtpFields else { return }
+-
+-        let otpFieldCountSufficient = otpFields.count >= otpCode.count
+-        XCTAssertTrue(otpFieldCountSufficient, "Not enough OTP fields were present in One-Click web view.")
+-        guard otpFieldCountSufficient else { return }
+-
+-        let digits = Array(otpCode)
+-        for (index, digit) in digits.enumerated() {
+-            let field = otpFields[index]
+-            let fieldExists = field.waitForExistence(timeout: 1)
+-            XCTAssertTrue(fieldExists, "OTP digit field \(index + 1) did not appear.")
+-            guard fieldExists else { return }
+-            field.tap()
+-            field.typeText(String(digit))
+-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
++        // Poll only Safari's state here: querying its elements while it closes fails the test.
++        let safariCloses = { (timeout: TimeInterval) -> Bool in
++            let deadline = Date().addingTimeInterval(timeout)
++            while safariApp.state == .runningForeground && Date() < deadline {
++                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
++            }
++            return safariApp.state != .runningForeground
+         }
+-
+-        let dismissalDeadline = Date().addingTimeInterval(TestConstants.longTimeout)
+-        while safariApp.state == .runningForeground && Date() < dismissalDeadline {
+-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
++        // Partners with a permissions policy show a consent page after the code, which keeps Safari open.
++        if !safariCloses(15) {
++            webView.buttons["Approve"].robustTap(timeout: TestConstants.defaultTimeout)
++            _ = safariCloses(TestConstants.longTimeout)
+         }
+ 
+         let mainAppReturned = app.wait(for: .runningForeground, timeout: TestConstants.defaultTimeout)
