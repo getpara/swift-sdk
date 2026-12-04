@@ -45,6 +45,7 @@ public class MetaMaskConnector: ObservableObject {
     }
 
     /// Numbers requests, so a cancellation, open failure or login that finishes late cannot end a newer request.
+    /// A connect takes a new number when its login starts, so cancelling the caller no longer ends it.
     private var requestNumber = 0
 
     /// Runs on main, like deep-link handling, so a request is started and completed on one thread.
@@ -133,7 +134,7 @@ public class MetaMaskConnector: ObservableObject {
 
     // MARK: - Deep Link Handling
 
-    /// Static method to handle deep link URLs from MetaMask
+    /// Static method to handle deep link URLs from MetaMask. Call on the main thread.
     /// - Parameter url: The URL to handle
     /// - Returns: Whether the URL was handled successfully
     @discardableResult
@@ -144,7 +145,7 @@ public class MetaMaskConnector: ObservableObject {
         return instance.handleURL(url)
     }
 
-    /// Handles deep link URLs from MetaMask
+    /// Handles deep link URLs from MetaMask. Call on the main thread.
     /// - Parameter url: The URL to handle
     /// - Returns: Whether the URL was handled successfully
     @discardableResult
@@ -213,6 +214,7 @@ public class MetaMaskConnector: ObservableObject {
         accounts = response.data.accounts
         isConnected = true
 
+        requestNumber += 1
         let request = requestNumber
         Task { @MainActor in
             do {
@@ -340,12 +342,11 @@ private extension MetaMaskConnector {
             }
             throw MetaMaskError.notInstalled
         }
+        // Called while withContinuation starts the request on main, so no cancellation can run in between.
         let request = requestNumber
-        DispatchQueue.main.async {
-            UIApplication.shared.open(url) { opened in
-                if !opened {
-                    self.fail(request: request, with: MetaMaskError.notInstalled)
-                }
+        UIApplication.shared.open(url) { opened in
+            if !opened {
+                self.fail(request: request, with: ParaError.error("Could not open MetaMask"))
             }
         }
     }
