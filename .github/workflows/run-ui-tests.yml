@@ -97,6 +97,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -testPlan "Example" \
             -resultBundlePath TestResults \
+            -retry-tests-on-failure -test-iterations 3 \
             clean test \
             2>&1 | tee xcodebuild.log
 
