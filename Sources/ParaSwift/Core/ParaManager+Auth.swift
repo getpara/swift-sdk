@@ -162,16 +162,8 @@ public extension ParaManager {
 
         let payload = WaitPayload(timeoutMs: timeoutMs)
         let result = try await postMessage(method: "waitForSignup", payload: payload)
-
-        if let boolResult = result as? Bool {
-            return boolResult
-        }
-
-        if let numberResult = result as? NSNumber {
-            return numberResult.boolValue
-        }
-
-        return true
+        // Only a Bool (or 0/1) counts; any other reply means signup didn't complete.
+        return result as? Bool ?? false
     }
 
     @discardableResult
@@ -313,17 +305,16 @@ public extension ParaManager {
     }
 
     /// Waits for the hosted authentication session to complete based on the initial stage.
-    private func waitForHostedAuthCompletion(initialStage: AuthStage) async throws {
+    /// Throws when the bridge doesn't confirm completion, so the caller never publishes a logged-in state.
+    internal func waitForHostedAuthCompletion(initialStage: AuthStage) async throws {
         switch initialStage {
         case .login:
-            let result = try await waitForLogin()
-            if result == nil {
-                logger.debug("waitForLogin returned nil payload after hosted auth flow.")
+            guard try await waitForLogin() != nil else {
+                throw ParaError.bridgeError("Hosted login finished without a login result")
             }
         case .signup, .verify:
-            let completed = try await waitForSignup()
-            if !completed {
-                logger.warning("waitForSignup reported incomplete state after hosted auth flow.")
+            guard try await waitForSignup() else {
+                throw ParaError.bridgeError("Hosted signup finished without completing")
             }
         case .done:
             logger.debug("Hosted auth flow started in .done stage; skipping wait.")
