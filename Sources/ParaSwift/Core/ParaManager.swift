@@ -455,6 +455,7 @@ public class ParaManager: NSObject, ObservableObject {
 
     /// Logs out the current user and clears all session data
     public func logout() async throws {
+        try await ensureWebViewReady()
         _ = try await postMessage(method: "logout", payload: EmptyPayload())
 
         await clearLocalSessionState()
@@ -463,6 +464,7 @@ public class ParaManager: NSObject, ObservableObject {
     /// Permanently deletes the currently authenticated user and clears all session data.
     /// - Throws: ``ParaError`` if the delete request fails or no user is authenticated.
     public func deleteAccount() async throws {
+        try await ensureWebViewReady()
         _ = try await postMessage(method: "deleteAccount", payload: EmptyPayload())
 
         await clearLocalSessionState()
