@@ -84,6 +84,7 @@ public struct Wallet {
 
     /// Creates a wallet from a dictionary of values
     /// - Parameter result: Dictionary containing wallet information
+    /// - Precondition: `result["id"]` must be a `String`.
     public init(result: [String: Any]) {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
