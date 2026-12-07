@@ -34,6 +34,8 @@ public class MetaMaskConnector: ObservableObject {
     @Published public private(set) var chainId: String?
 
     private var currentMessageType: MetaMaskMessageType?
+    /// Opens a MetaMask URL. Tests replace it; nil uses `UIApplication`.
+    var urlOpener: ((URL) throws -> Void)?
     private lazy var originatorInfo: OriginatorInfo = .init(url: appUrl, apiVersion: config.apiVersion, platform: "ios", title: config.appName, dappId: config.appId)
 
     // MARK: - Continuation Management
@@ -42,22 +44,42 @@ public class MetaMaskConnector: ObservableObject {
         didSet { currentMessageType = continuation != nil ? currentMessageType : nil }
     }
 
+    /// Numbers requests, so a cancellation, open failure or login that finishes late cannot end a newer request.
+    /// A connect takes a new number when its login starts, so cancelling the caller no longer ends it.
+    private var requestNumber = 0
+
+    /// Runs on main, like deep-link handling, so a request is started and completed on one thread.
+    /// Cancelling the calling task fails the request with `CancellationError` and frees the connector.
+    @MainActor
     private func withContinuation<T>(type: MetaMaskMessageType, _ body: (CheckedContinuation<T, Error>) throws -> Void) async throws -> T {
+        try Task.checkCancellation()
         guard currentMessageType == nil else {
             logger.error("Already processing message of type: \(String(describing: self.currentMessageType))")
             throw MetaMaskError.alreadyProcessing
         }
 
-        return try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
-            self.currentMessageType = type
-            do {
-                try body(cont)
-            } catch {
-                self.continuation = nil
-                cont.resume(throwing: error)
+        requestNumber += 1
+        let request = requestNumber
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                self.continuation = cont
+                self.currentMessageType = type
+                do {
+                    try body(cont)
+                } catch {
+                    self.continuation = nil
+                    cont.resume(throwing: error)
+                }
             }
+        } onCancel: {
+            DispatchQueue.main.async { self.fail(request: request, with: CancellationError()) }
         }
+    }
+
+    /// Fails `request` if it is still the pending one. Call on main.
+    private func fail(request: Int, with error: Error) {
+        guard request == requestNumber else { return }
+        complete(with: error)
     }
 
     private func complete<T>(with result: T) {
@@ -112,7 +134,7 @@ public class MetaMaskConnector: ObservableObject {
 
     // MARK: - Deep Link Handling
 
-    /// Static method to handle deep link URLs from MetaMask
+    /// Static method to handle deep link URLs from MetaMask. Call on the main thread.
     /// - Parameter url: The URL to handle
     /// - Returns: Whether the URL was handled successfully
     @discardableResult
@@ -123,7 +145,7 @@ public class MetaMaskConnector: ObservableObject {
         return instance.handleURL(url)
     }
 
-    /// Handles deep link URLs from MetaMask
+    /// Handles deep link URLs from MetaMask. Call on the main thread.
     /// - Parameter url: The URL to handle
     /// - Returns: Whether the URL was handled successfully
     @discardableResult
@@ -192,7 +214,9 @@ public class MetaMaskConnector: ObservableObject {
         accounts = response.data.accounts
         isConnected = true
 
-        Task {
+        requestNumber += 1
+        let request = requestNumber
+        Task { @MainActor in
             do {
                 guard let address = accounts.first, !address.isEmpty else {
                     logger.error("No valid address found in connect response")
@@ -207,10 +231,12 @@ public class MetaMaskConnector: ObservableObject {
                     provider: "metamask",
                 ))
                 logger.debug("External wallet login completed")
-                complete(with: ())
+                if request == requestNumber {
+                    complete(with: ())
+                }
             } catch {
                 logger.error("External wallet login failed: \(error.localizedDescription)")
-                complete(with: error)
+                fail(request: request, with: error)
             }
         }
     }
@@ -295,7 +321,7 @@ public class MetaMaskConnector: ObservableObject {
     ///   - account: The account to send from
     /// - Returns: The transaction hash
     public func sendTransaction(_ transaction: EVMTransaction, account: String) async throws -> String {
-        let metaMaskTx = transaction.toMetaMaskFormat(from: account)
+        let metaMaskTx = try transaction.toMetaMaskFormat(from: account)
         return try await sendTransaction(metaMaskTx, account: account)
     }
 }
@@ -304,6 +330,10 @@ public class MetaMaskConnector: ObservableObject {
 
 private extension MetaMaskConnector {
     private func openMetaMaskURL(_ url: URL) throws {
+        if let urlOpener {
+            try urlOpener(url)
+            return
+        }
         if !UIApplication.shared.canOpenURL(url) {
             logger.debug("MetaMask is not installed. Opening App Store...")
             let appStoreURL = URL(string: "https://apps.apple.com/us/app/metamask-blockchain-wallet/id1438144202")!
@@ -312,8 +342,12 @@ private extension MetaMaskConnector {
             }
             throw MetaMaskError.notInstalled
         }
-        DispatchQueue.main.async {
-            UIApplication.shared.open(url)
+        // Called while withContinuation starts the request on main, so no cancellation can run in between.
+        let request = requestNumber
+        UIApplication.shared.open(url) { opened in
+            if !opened {
+                self.fail(request: request, with: ParaError.error("Could not open MetaMask"))
+            }
         }
     }
 
@@ -359,7 +393,17 @@ extension EVMTransaction {
     /// Converts the transaction to MetaMask format
     /// - Parameter from: The sender address
     /// - Returns: Transaction in MetaMask format
-    func toMetaMaskFormat(from: String) -> [String: String] {
+    /// - Throws: If the transaction has fields this request cannot carry, rather than sending a different transaction:
+    ///   `smartContractAbi`, `smartContractFunctionName` or `smartContractFunctionArgs` (pass ABI-encoded calldata in
+    ///   `data` instead), or a non-empty `accessList`.
+    func toMetaMaskFormat(from: String) throws -> [String: String] {
+        guard smartContractAbi == nil, smartContractFunctionName == nil, smartContractFunctionArgs == nil else {
+            throw ParaError.error("MetaMask transactions need ABI-encoded calldata in `data`, not smartContractAbi, smartContractFunctionName or smartContractFunctionArgs")
+        }
+        guard accessList?.isEmpty ?? true else {
+            throw ParaError.error("MetaMask transactions do not support accessList")
+        }
+
         var tx: [String: String] = ["from": from]
 
         // Helper function to convert BigUInt to hex string
@@ -377,6 +421,8 @@ extension EVMTransaction {
         // This prevents "nonce too low" errors when the external wallet has transaction history
         if let type { tx["type"] = "0x" + String(type, radix: 16) }
         if let chainId = toHexString(chainId) { tx["chainId"] = chainId }
+        // Same rule as the bridge: calldata, or the bytecode for a deployment
+        if let data = data ?? smartContractByteCode { tx["data"] = data }
 
         return tx
     }

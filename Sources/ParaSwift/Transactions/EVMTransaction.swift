@@ -146,10 +146,16 @@ public extension EVMTransaction {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
-        // Helper function to decode hex strings to BigUInt
+        // Decodes a hex string to BigUInt. A malformed value throws rather than reading as a missing field;
+        // "0x" and "" still read as missing, as before.
         func decodeBigUInt(_ key: CodingKeys) throws -> BigUInt? {
             guard let hexString = try container.decodeIfPresent(String.self, forKey: key) else { return nil }
-            return BigUInt(hexString.hasPrefix("0x") ? String(hexString.dropFirst(2)) : hexString, radix: 16)
+            let digits = hexString.hasPrefix("0x") ? hexString.dropFirst(2) : Substring(hexString)
+            guard !digits.isEmpty else { return nil }
+            guard digits.allSatisfy(\.isHexDigit), let value = BigUInt(digits, radix: 16) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Invalid hex quantity: \(hexString)")
+            }
+            return value
         }
 
         to = try container.decodeIfPresent(String.self, forKey: .to)
