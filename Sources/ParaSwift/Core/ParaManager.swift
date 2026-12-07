@@ -325,11 +325,14 @@ public class ParaManager: NSObject, ObservableObject {
     // MARK: - JWT
 
     /// Response from issuing a JWT for server-side authentication
-    public struct JwtResponse {
+    public struct JwtResponse: CustomStringConvertible {
         /// The signed JWT token
         public let token: String
         /// The key ID used to sign the token (for JWKS lookup)
         public let keyId: String
+
+        /// Same as the default description, with the token hidden so logging the response doesn't leak it.
+        public var description: String { redactedDescription(of: self, hiding: ["token"]) }
     }
 
     private struct IssueJwtArgs: Encodable {

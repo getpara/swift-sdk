@@ -111,3 +111,8 @@ public struct Wallet {
         name = result["name"] as? String
     }
 }
+
+extension Wallet: CustomStringConvertible {
+    /// Same as the default description, with the signer keyshare hidden so logging a wallet doesn't leak it.
+    public var description: String { redactedDescription(of: self, hiding: ["signer"]) }
+}
