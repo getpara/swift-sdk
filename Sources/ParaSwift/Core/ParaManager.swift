@@ -69,6 +69,8 @@ public class ParaManager: NSObject, ObservableObject {
     private var lastPersistedSession: String?
     /// Tracks whether we already attempted to restore a stored session.
     private var attemptedSessionRestore = false
+    /// The readiness wait and session restore that `init` starts.
+    private var startupTask: Task<Void, Never>?
 
     // MARK: - Initialization
 
@@ -98,7 +100,7 @@ public class ParaManager: NSObject, ObservableObject {
 
         self.sessionPersistence.update(environment: environment, apiKey: apiKey)
 
-        Task { @MainActor in
+        startupTask = Task { @MainActor in
             await waitForParaReady()
         }
     }
@@ -458,6 +460,9 @@ public class ParaManager: NSObject, ObservableObject {
 
     /// Logs out the current user and clears all session data
     public func logout() async throws {
+        // Let the launch-time restore finish first, or it can import the session again after logout.
+        await startupTask?.value
+        try await ensureWebViewReady()
         _ = try await postMessage(method: "logout", payload: EmptyPayload())
 
         try await clearLocalSessionState(after: "Logged out")
@@ -466,6 +471,8 @@ public class ParaManager: NSObject, ObservableObject {
     /// Permanently deletes the currently authenticated user and clears all session data.
     /// - Throws: ``ParaError`` if the delete request fails or no user is authenticated.
     public func deleteAccount() async throws {
+        await startupTask?.value
+        try await ensureWebViewReady()
         _ = try await postMessage(method: "deleteAccount", payload: EmptyPayload())
 
         try await clearLocalSessionState(after: "Account deleted")
