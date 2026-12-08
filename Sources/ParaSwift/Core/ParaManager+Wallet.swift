@@ -63,7 +63,7 @@ public extension ParaManager {
         
         let result = try await postMessage(method: "fetchWallets", payload: EmptyPayload())
         let walletsData = try decodeResult(result, expectedType: [[String: Any]].self, method: "fetchWallets")
-        return walletsData.map { Wallet(result: $0) }
+        return try walletsData.map(Wallet.fromBridge)
     }
 
     /// Distributes a new wallet share to another user.
@@ -103,7 +103,7 @@ public extension ParaManager {
             return []
         }
         
-        let newWallets = walletsArray.map { Wallet(result: $0) }
+        let newWallets = try walletsArray.map(Wallet.fromBridge)
         
         if !newWallets.isEmpty {
             logger.info("Created \(newWallets.count) required wallets")
@@ -115,5 +115,15 @@ public extension ParaManager {
         }
         
         return newWallets
+    }
+}
+
+extension Wallet {
+    /// Maps a wallet row from the bridge, throwing instead of crashing when it has no string `id`.
+    static func fromBridge(_ result: [String: Any]) throws -> Wallet {
+        guard result["id"] is String else {
+            throw ParaError.bridgeError("Wallet result is missing a string id")
+        }
+        return Wallet(result: result)
     }
 }
