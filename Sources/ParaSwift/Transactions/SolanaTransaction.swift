@@ -110,7 +110,11 @@ public struct SolanaTransaction: Codable {
     ///   - to: Recipient address
     ///   - sol: Amount in SOL (will be converted to lamports)
     public init(to: String, sol: Double) throws {
-        try self.init(to: to, lamports: UInt64(sol * 1_000_000_000))
+        // `UInt64(_:)` traps on NaN, infinite, negative or too-large values; `exactly:` returns nil instead.
+        guard let lamports = UInt64(exactly: (sol * 1_000_000_000).rounded(.towardZero)) else {
+            throw SolanaTransactionError.invalidAmount("Invalid SOL amount: \(sol)")
+        }
+        try self.init(to: to, lamports: lamports)
     }
 
     private enum CodingKeys: String, CodingKey {

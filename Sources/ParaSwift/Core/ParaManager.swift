@@ -64,7 +64,7 @@ public class ParaManager: NSObject, ObservableObject {
     /// Handler called when a signing operation requires user approval via a review URL.
     var transactionReviewHandler: ((String) -> Void)?
     /// Controller responsible for persisting session snapshots.
-    private var sessionPersistence: SessionPersistenceStoring
+    var sessionPersistence: SessionPersistenceStoring
     /// Last serialized session we saved locally to avoid redundant writes.
     private var lastPersistedSession: String?
     /// Tracks whether we already attempted to restore a stored session.
@@ -325,11 +325,14 @@ public class ParaManager: NSObject, ObservableObject {
     // MARK: - JWT
 
     /// Response from issuing a JWT for server-side authentication
-    public struct JwtResponse {
+    public struct JwtResponse: CustomStringConvertible {
         /// The signed JWT token
         public let token: String
         /// The key ID used to sign the token (for JWKS lookup)
         public let keyId: String
+
+        /// Same as the default description, with the token hidden so logging the response doesn't leak it.
+        public var description: String { redactedDescription(of: self, hiding: ["token"]) }
     }
 
     private struct IssueJwtArgs: Encodable {
@@ -457,7 +460,7 @@ public class ParaManager: NSObject, ObservableObject {
     public func logout() async throws {
         _ = try await postMessage(method: "logout", payload: EmptyPayload())
 
-        await clearLocalSessionState()
+        try await clearLocalSessionState(after: "Logged out")
     }
 
     /// Permanently deletes the currently authenticated user and clears all session data.
@@ -465,11 +468,13 @@ public class ParaManager: NSObject, ObservableObject {
     public func deleteAccount() async throws {
         _ = try await postMessage(method: "deleteAccount", payload: EmptyPayload())
 
-        await clearLocalSessionState()
+        try await clearLocalSessionState(after: "Account deleted")
     }
 
     /// Clears local session artifacts from the web view, in-memory state, and persistence.
-    private func clearLocalSessionState() async {
+    /// - Parameter completedAction: What already succeeded remotely, for the error message.
+    /// - Throws: ``ParaError`` when the saved session can't be removed; everything else is still cleared.
+    private func clearLocalSessionState(after completedAction: String) async throws {
         // Clear web data store
         let dataStore = WKWebsiteDataStore.default()
         let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
@@ -480,7 +485,11 @@ public class ParaManager: NSObject, ObservableObject {
         sessionState = .inactive
         transmissionKeysharesLoaded = false
         lastPersistedSession = nil
-        try? await sessionPersistence.clear()
+        do {
+            try await sessionPersistence.clear()
+        } catch {
+            throw ParaError.error("\(completedAction), but the saved session could not be removed from this device: \(error)")
+        }
     }
 
     /// Persists the current session snapshot if it differs from the last saved copy.

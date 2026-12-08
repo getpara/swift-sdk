@@ -260,7 +260,9 @@ public class ParaWebView: NSObject, ObservableObject {
         config.userContentController = userContentController
         self.webView = WKWebView(frame: .zero, configuration: config)
 
-        webView.isInspectable = true
+        #if DEBUG
+            webView.isInspectable = true
+        #endif
 
         super.init()
 
