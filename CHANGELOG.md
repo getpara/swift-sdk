@@ -1,3 +1,32 @@
+# Release 2.12.0 (Wed Dec 09 2026)
+
+### Features
+- Added hosted on-ramp and off-ramp orders. `createHostedOnRampOrder(_:)` creates the order and returns the purchase with its `portalUrl`, `launchOnRampPortal(portalUrl:callbackURLScheme:webAuthenticationSession:)` opens the portal in a web authentication session and returns the callback URL (`nil` if the user cancels), and `ParaManager.parseOnRampPortalCallback(_:)` reads the status, purchase ID and error from it (#58)
+- Added `getOnRampConfig(walletTypes:)` and `getOnRampCatalog(search:networkId:limit:offset:testMode:)` for the app's ramp settings and asset catalog, `getOnRampOrder(walletId:purchaseId:externalWalletAddress:walletType:address:)` to check a purchase, and `sendOffRampDeposit(_:)` to sign and send the deposit for an off-ramp order (#58)
+- Added Brale ACH bank-transfer on-ramp: `createBraleAchCheckout(_:)`, `linkBraleAchBank(checkoutId:publicToken:)` with a Plaid public token, `getBraleAchAuthorization(amountLabel:bankLabel:)`, `submitBraleAchDeposit(checkoutId:authorizationTextVersion:)`, `getBraleAchCheckout(checkoutId:)` and `listBraleAchTransfers()` (#58)
+- Added Coinbase headless on-ramp: `createCoinbaseOnrampOrder(_:)`, `checkCoinbaseOnrampLimits(_:)`, `createCoinbaseOnrampLimitUpgrade(_:)` and `settleCoinbaseOnrampPurchase(purchaseId:walletId:externalWalletAddress:)`, plus `ParaManager.parseCoinbaseApplePayEvent(_:origin:allowedOrigins:)`, which turns a message from Coinbase's Apple Pay page into a `ParaCoinbaseApplePayEvent` (#58)
+- Added `onRampEvents`, an `AsyncStream<ParaOnRampEvent>` on `ParaManager` that reports when an on-ramp launches (`.launched`) and completes (`.completed`) (#58)
+- Added headless card and Apple Pay on-ramp: `getHeadlessOnRampQuote(_:)`, `getHeadlessOnRampRequirements(_:)`, `acceptHeadlessOnRampAgreements(_:)` and `createHeadlessOnRampOrder(_:)`. `ParaHeadlessOnRampCheckout` is an `ObservableObject` that runs the whole checkout (quote, requirements, agreements, order, then status polling) through `start()`, `confirm()`, `retry()` and `cancel()` and publishes its `step` (#59)
+- Added reusable identity verification: `getKycStatus()`, `createKycSession()` and `shareKyc(_:)` (#59)
+- Added `ParaSwiftMeld`, an optional library product with `ParaHeadlessOnRampPaymentView`, a SwiftUI view that shows Meld's native card or Apple Pay form for a headless order. Add the `ParaSwiftMeld` product to your target to use it. It depends on Meld's iOS SDK (`meldsdk-ios`); the `ParaSwift` product does not (#59)
+
+### Fixes
+- `logout()` and `deleteAccount()` now work right after app launch. They used to throw "WebView is not ready to accept requests", or run before the launch-time session restore, which then brought the session back so the next sign-in failed with "A user is already signed in". Both now wait for the bridge and the restore to finish (#62)
+- `logout()` and `deleteAccount()` now throw a `ParaError` if the saved session can't be removed from the Keychain, instead of ignoring it and letting the next launch restore the session. When this happens the remote logout or deletion has already succeeded and the rest of the local state is cleared (#63)
+- One-click sign-in through `initiateAuthFlow(auth:webAuthenticationSession:)`, and the existing-flow path of `authenticateWithEmailOrPhone(...)`, no longer reports success when the bridge doesn't confirm the login or signup; it throws `ParaError.bridgeError`. `waitForSignup()` now returns `false` for a reply that isn't a Bool (#63)
+- `fetchWallets()` throws `ParaError.bridgeError` for a wallet without a string `id` instead of crashing the app (#63)
+- `SolanaTransaction(to:sol:)` throws `SolanaTransactionError.invalidAmount` for a negative, NaN, infinite or too-large amount instead of crashing (#63)
+- `MetaMaskConnector.sendTransaction(_:account:)` now sends the transaction's `data` (or `smartContractByteCode`), so contract calls no longer reach MetaMask as plain transfers. It throws, before opening MetaMask, for a transaction that sets `smartContractAbi`, `smartContractFunctionName`, `smartContractFunctionArgs` or a non-empty `accessList`; pass ABI-encoded calldata in `data` instead (#64)
+- Cancelling the task awaiting `MetaMaskConnector.connect()`, `signMessage(_:account:)` or `sendTransaction(_:account:)` now ends it with `CancellationError` and frees the connector. A request MetaMask never answered used to block every later request with `alreadyProcessing` (#64)
+- Decoding an `EVMTransaction` now throws `DecodingError.dataCorrupted` for a numeric field that isn't valid hex, such as `"0xzz"`, instead of treating it as missing. `"0x"` and `""` still decode as nil (#64)
+- Printing a `Wallet` or `JwtResponse` (`print`, string interpolation, `String(describing:)`) shows `[REDACTED]` for `signer` and `token`. `dump()` still shows the raw values (#60)
+- Fixed initialization against a bridge page with several module scripts, such as a local bridge served by Vite in `.dev`. The SDK now waits for all of them before sending its init message (#54)
+
+### Changes
+- `ParaError.bridgeError` messages now include the bridge's error code and HTTP status when it sends them, as `<message> (code: <code>, status: <status>)`. Update any code that compares the message text exactly. `ParaBridgeErrorPayload` and `ParaWebView.parseBridgeError(_:)` read the same fields (#58)
+- Cancelling a task while it waits for a bridge reply now ends it at once with `CancellationError` instead of waiting for the reply or the request timeout. The bridge isn't told, so an operation it already started, such as a signature, can still complete (#58)
+- The bridge web view can be inspected in Safari Web Inspector only in Debug builds (#60)
+
 # Release 2.11.0 (Tue Nov 17 2026)
 
 ### Features
