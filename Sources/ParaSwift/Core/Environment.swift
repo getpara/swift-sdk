@@ -46,4 +46,15 @@ public enum ParaEnvironment: Hashable {
     public var name: String {
         config.name
     }
+
+    /// Origin of Para's hosted portal pages, matching core's `getPortalBaseURL` (js-monorepo
+    /// packages/core-sdk/src/utils/url.ts) for the same environment.
+    var portalBaseUrl: String {
+        switch self {
+        case .dev: "http://localhost:3003"
+        case .sandbox: "https://app.sandbox.getpara.com"
+        case .beta: "https://app.beta.getpara.com"
+        case .prod: "https://app.getpara.com"
+        }
+    }
 }
