@@ -1321,11 +1321,19 @@ final class OnRampTests: XCTestCase {
                 walletId: "w-1",
                 assetImplementationId: "impl-1",
                 amountUsd: "100.00",
-                customer: ParaBraleAchCustomer(legalName: "Ada Lovelace"),
+                customer: ParaBraleAchCustomer(
+                    legalName: "Ada Lovelace",
+                    email: "ada@example.com",
+                    phone: "+15035550123"
+                ),
                 redirectUri: "https://app.example.com/plaid-oauth"
             )
         )
         XCTAssertEqual(braleCheckout.id, "chk-1")
+        XCTAssertEqual(
+            manager.recordedPayload(for: "createBraleAchCheckout")?["customer"] as? [String: String],
+            ["legalName": "Ada Lovelace", "email": "ada@example.com", "phone": "+15035550123"]
+        )
         XCTAssertEqual(manager.recordedPayload(for: "createBraleAchCheckout")?["platform"] as? String, "ios")
         XCTAssertEqual(
             manager.recordedPayload(for: "createBraleAchCheckout")?["redirectUri"] as? String,

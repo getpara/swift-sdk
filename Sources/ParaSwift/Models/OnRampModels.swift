@@ -863,12 +863,22 @@ public struct ParaSendOffRampDepositResult: Codable, Sendable, Equatable {
 
 // MARK: - Brale ACH Models
 
-/// Customer attributes used to prefill Brale's Plaid bank-link flow.
+/// The buyer details Brale compares with the bank's records when the buyer links a bank.
+///
+/// A link passes only when the name closely matches and either the email or the phone number also matches. With
+/// only a legal name, Para adds the verified email and phone number of the user's login.
 public struct ParaBraleAchCustomer: Codable, Sendable, Equatable {
+    /// The buyer's full legal name as the bank has it.
     public let legalName: String?
+    /// The email address the bank has for the buyer.
+    public let email: String?
+    /// The phone number the bank has for the buyer, in E.164 format such as `+15035550123`.
+    public let phone: String?
 
-    public init(legalName: String? = nil) {
+    public init(legalName: String? = nil, email: String? = nil, phone: String? = nil) {
         self.legalName = legalName
+        self.email = email
+        self.phone = phone
     }
 }
 
