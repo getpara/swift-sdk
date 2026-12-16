@@ -865,8 +865,8 @@ public struct ParaSendOffRampDepositResult: Codable, Sendable, Equatable {
 
 /// The buyer details Brale compares with the bank's records when the buyer links a bank.
 ///
-/// A link passes only when the name closely matches and either the email or the phone number also matches. When both
-/// the email and the phone number are missing, Para uses the verified email and phone number of the user's login.
+/// A link passes only when the name closely matches and either the email or the phone number also matches. With
+/// only a legal name, Para adds the verified email and phone number of the user's login.
 public struct ParaBraleAchCustomer: Codable, Sendable, Equatable {
     /// The buyer's full legal name as the bank has it.
     public let legalName: String?
