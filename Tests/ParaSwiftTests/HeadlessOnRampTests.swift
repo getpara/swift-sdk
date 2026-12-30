@@ -577,37 +577,19 @@ final class HeadlessOnRampTests: XCTestCase {
         XCTAssertEqual(kycCheckout.step, .success)
     }
 
-    // MARK: - Reusable KYC: consent, hosted link and Stop sharing
+    // MARK: - Reusable KYC: hosted link, Stop sharing and deprecated sharing
 
-    func testShareKycParamsOmitNilConsentFieldsAndEncodeBridgeKeys() throws {
-        // A 2.12.0 caller sends only the provider, so the server records the share as unattested.
+    func testShareKycParamsOmitNilEmailAndEncodeBridgeKeys() throws {
+        // A 2.12.0 caller sends only the provider.
         let legacy = try encodedObject(ParaShareKycParams(provider: .banxa))
         XCTAssertEqual(legacy.keys.sorted(), ["provider"])
         XCTAssertEqual(legacy["provider"] as? String, "BANXA")
 
         // Keys match core's `shareKyc` params (js-monorepo packages/core-sdk/src/types/coreApi.ts shareKyc).
-        let attested = try encodedObject(ParaShareKycParams(
-            provider: .transak,
-            consentVersion: ParaManager.kycShareConsentVersion,
-            consentSurface: .partnerUI,
-            email: "user@example.com"
-        ))
-        XCTAssertEqual(attested.keys.sorted(), ["consentSurface", "consentVersion", "email", "provider"])
-        XCTAssertEqual(attested["provider"] as? String, "TRANSAK")
-        XCTAssertEqual(attested["consentVersion"] as? String, "kyc-share-v1")
-        XCTAssertEqual(attested["consentSurface"] as? String, "PARTNER_UI")
-        XCTAssertEqual(attested["email"] as? String, "user@example.com")
-
-        let modal = try encodedObject(ParaShareKycParams(
-            provider: .banxa,
-            consentVersion: "kyc-share-v1",
-            consentSurface: .paraModal
-        ))
-        XCTAssertEqual(modal.keys.sorted(), ["consentSurface", "consentVersion", "provider"])
-        XCTAssertEqual(modal["consentSurface"] as? String, "PARA_MODAL")
-
-        let versionOnly = try encodedObject(ParaShareKycParams(provider: .banxa, consentVersion: "kyc-share-v1"))
-        XCTAssertEqual(versionOnly.keys.sorted(), ["consentVersion", "provider"])
+        let withEmail = try encodedObject(ParaShareKycParams(provider: .transak, email: "user@example.com"))
+        XCTAssertEqual(withEmail.keys.sorted(), ["email", "provider"])
+        XCTAssertEqual(withEmail["provider"] as? String, "TRANSAK")
+        XCTAssertEqual(withEmail["email"] as? String, "user@example.com")
     }
 
     func testShareKycDecodesEmailRequiredAndKycShareModels() throws {
@@ -642,87 +624,13 @@ final class HeadlessOnRampTests: XCTestCase {
         XCTAssertEqual(shares.sharedProviders, [.banxa, .moonpay])
     }
 
-    func testKycShareConsentVersionAndTextMatchCore() {
-        // js-monorepo packages/user-management-client/src/reusableKyc.ts:
-        //   export const KYC_SHARE_CONSENT_VERSION = 'kyc-share-v1';
-        //   const KYC_SHARE_RAMP_NAMES = { BANXA: 'Banxa', TRANSAK: 'Transak', MOONPAY: 'MoonPay' };
-        //   const rampName = KYC_SHARE_RAMP_NAMES[provider] ?? 'This on-ramp provider';
-        //   const recipients = isMeldRoutedProvider(provider) ? `${rampName} and Meld` : rampName;
-        //   return `I agree that Para may share my ID and face scan with ${recipients} so I can skip verifying again. Withdraw anytime.`;
-        // isMeldRoutedProvider is true for TRANSAK and BANXA only (@getpara/shared MELD_SERVICE_PROVIDERS).
-        // user-management stores this exact text for the version (services/reusableKyc/shareConsent.ts), so never edit it.
-        XCTAssertEqual(ParaManager.kycShareConsentVersion, "kyc-share-v1")
-        XCTAssertEqual(
-            ParaManager.getKycShareConsentText(provider: .banxa),
-            "I agree that Para may share my ID and face scan with Banxa and Meld so I can skip verifying again. Withdraw anytime."
-        )
-        XCTAssertEqual(
-            ParaManager.getKycShareConsentText(provider: .transak),
-            "I agree that Para may share my ID and face scan with Transak and Meld so I can skip verifying again. Withdraw anytime."
-        )
-        // Core renders MoonPay too (it doesn't throw); only the details page refuses it.
-        XCTAssertEqual(
-            ParaManager.getKycShareConsentText(provider: .moonpay),
-            "I agree that Para may share my ID and face scan with MoonPay so I can skip verifying again. Withdraw anytime."
-        )
-        XCTAssertEqual(
-            ParaManager.getKycShareConsentText(provider: .unknown("NEWRAMP")),
-            "I agree that Para may share my ID and face scan with This on-ramp provider so I can skip verifying again. Withdraw anytime."
-        )
-    }
-
-    func testKycShareConsentDetailsUrlMatchesCoreAndRefusesUnshareableRamps() throws {
-        // js-monorepo packages/core-sdk/src/ParaCore.ts getKycShareConsentDetailsUrl:
-        //   if (!isKycShareProvider(provider)) throw new Error(`${provider} takes no shared verification`);
-        //   return `${getPortalBaseURL(this.ctx)}/kyc/consent/${KYC_SHARE_CONSENT_VERSION}?${new URLSearchParams({ provider })}`;
-        // getPortalBaseURL (packages/core-sdk/src/utils/url.ts): DEV http://localhost:3003, else https://app[.sandbox|.beta].getpara.com
-        XCTAssertEqual(
-            try ParaManager.kycShareConsentDetailsUrl(provider: .banxa, environment: .sandbox).absoluteString,
-            "https://app.sandbox.getpara.com/kyc/consent/kyc-share-v1?provider=BANXA"
-        )
-        XCTAssertEqual(
-            try ParaManager.kycShareConsentDetailsUrl(provider: .transak, environment: .beta).absoluteString,
-            "https://app.beta.getpara.com/kyc/consent/kyc-share-v1?provider=TRANSAK"
-        )
-        XCTAssertEqual(
-            try ParaManager.kycShareConsentDetailsUrl(provider: .banxa, environment: .prod).absoluteString,
-            "https://app.getpara.com/kyc/consent/kyc-share-v1?provider=BANXA"
-        )
-        XCTAssertEqual(
-            try ParaManager.kycShareConsentDetailsUrl(
-                provider: .transak,
-                environment: .dev(relyingPartyId: "test", jsBridgeUrl: nil)
-            ).absoluteString,
-            "http://localhost:3003/kyc/consent/kyc-share-v1?provider=TRANSAK"
-        )
-
-        for provider in [ParaKycShareProvider.moonpay, .unknown("NEWRAMP")] {
-            XCTAssertThrowsError(try ParaManager.kycShareConsentDetailsUrl(provider: provider, environment: .prod)) { error in
-                XCTAssertEqual(
-                    (error as? ParaError)?.errorDescription,
-                    "\(provider.rawValue) takes no shared verification"
-                )
-            }
-        }
-    }
-
     @MainActor
-    func testParaManagerKycConsentLinkWithdrawAndListBridgeCalls() async throws {
+    func testParaManagerKycLinkWithdrawAndListBridgeCalls() async throws {
         let manager = MockHeadlessBridgeParaManager()
 
-        XCTAssertEqual(
-            try manager.getKycShareConsentDetailsUrl(provider: .banxa).absoluteString,
-            "http://localhost:3003/kyc/consent/kyc-share-v1?provider=BANXA"
-        )
-        XCTAssertThrowsError(try manager.getKycShareConsentDetailsUrl(provider: .moonpay))
-
         manager.stub("shareKyc") { _ in ["provider": "BANXA", "status": "email_required"] }
-        let needsEmail = try await manager.shareKyc(ParaShareKycParams(
-            provider: .banxa,
-            consentVersion: ParaManager.kycShareConsentVersion
-        ))
+        let needsEmail = try await manager.shareKyc(ParaShareKycParams(provider: .banxa))
         XCTAssertEqual(needsEmail.status, .emailRequired)
-        XCTAssertEqual(manager.recordedPayload(for: "shareKyc")?["consentVersion"] as? String, "kyc-share-v1")
         XCTAssertNil(manager.recordedPayload(for: "shareKyc")?["email"])
 
         manager.stub("createKycLink") { _ in
@@ -755,29 +663,65 @@ final class HeadlessOnRampTests: XCTestCase {
         XCTAssertEqual(ParaKycErrorCode.providerNotEnabled, "ONRAMP_PROVIDER_NOT_ENABLED")
         XCTAssertEqual(ParaKycErrorCode.notApproved, "KYC_NOT_APPROVED")
         XCTAssertEqual(ParaKycErrorCode.shareEmailInvalid, "KYC_SHARE_EMAIL_INVALID")
-        XCTAssertEqual(ParaKycErrorCode.consentVersionInvalid, "KYC_SHARE_CONSENT_VERSION_INVALID")
 
         let manager = CallbackDrivenParaManager()
-        let cases: [(code: String, message: String)] = [
-            (ParaKycErrorCode.consentVersionInvalid, "consentVersion is not a known consent wording"),
-            (ParaKycErrorCode.shareEmailInvalid, "email must be a valid email address"),
-        ]
-        for (code, message) in cases {
-            manager.stub("shareKyc") { _, webView, reqId in
-                webView.handleCallback(response: [
-                    "method": "shareKyc",
-                    "requestId": reqId,
-                    "error": ["message": message, "code": code, "status": 400],
-                ])
-            }
-            do {
-                _ = try await manager.shareKyc(ParaShareKycParams(provider: .banxa, consentVersion: "kyc-share-v0"))
-                XCTFail("Expected shareKyc to throw \(code)")
-            } catch let ParaError.bridgeError(formatted) {
-                XCTAssertEqual(formatted, "\(message) (code: \(code), status: 400)")
-                XCTAssertEqual(manager.consumeLastBridgeErrorPayload(matchingFormattedMessage: formatted)?.code, code)
-            }
+        let code = ParaKycErrorCode.shareEmailInvalid
+        let message = "email must be a valid email address"
+        manager.stub("shareKyc") { _, webView, reqId in
+            webView.handleCallback(response: [
+                "method": "shareKyc",
+                "requestId": reqId,
+                "error": ["message": message, "code": code, "status": 400],
+            ])
         }
+        do {
+            _ = try await manager.shareKyc(ParaShareKycParams(provider: .banxa, email: "nope"))
+            XCTFail("Expected shareKyc to throw \(code)")
+        } catch let ParaError.bridgeError(formatted) {
+            XCTAssertEqual(formatted, "\(message) (code: \(code), status: 400)")
+            XCTAssertEqual(manager.consumeLastBridgeErrorPayload(matchingFormattedMessage: formatted)?.code, code)
+        }
+    }
+
+    @MainActor
+    func testRefusedShareKycThrowsAndTheRampStillOpens() async throws {
+        let manager = CallbackDrivenParaManager()
+        // The reply bridge-v2's sanitizeBridgeError builds from the server's 403.
+        let message = "sign in on the Para portal to share your verification"
+        let code = "KYC_SHARE_PORTAL_SIGN_IN_REQUIRED"
+        manager.stub("shareKyc") { _, webView, reqId in
+            webView.handleCallback(response: [
+                "method": "shareKyc",
+                "requestId": reqId,
+                "error": [
+                    "message": message,
+                    "code": code,
+                    "status": 403,
+                    "statusCode": 403,
+                    "details": ["message": message, "code": code, "status": 403, "statusCode": 403],
+                ],
+            ])
+        }
+        do {
+            _ = try await manager.shareKyc(ParaShareKycParams(provider: .banxa))
+            XCTFail("Expected shareKyc to throw")
+        } catch let ParaError.bridgeError(formatted) {
+            XCTAssertEqual(formatted, "\(message) (code: \(code), status: 403)")
+        }
+        XCTAssertTrue(manager.paraWebView.pendingRequestIds.isEmpty)
+
+        manager.stub("createHostedOnRampOrder") { _, webView, reqId in
+            webView.handleCallback(response: [
+                "method": "createHostedOnRampOrder",
+                "requestId": reqId,
+                "responseData": [
+                    "onRampPurchase": ["id": "pur-1", "status": "INITIATED", "provider": "BANXA", "type": "BUY"],
+                    "portalUrl": "https://app.sandbox.getpara.com/ramp",
+                ],
+            ])
+        }
+        let order = try await manager.createHostedOnRampOrder(ParaCreateHostedOnRampOrderParams(provider: .banxa))
+        XCTAssertEqual(order.portalUrl, "https://app.sandbox.getpara.com/ramp")
     }
 
     private func encodedObject(_ value: some Encodable) throws -> [String: Any] {
