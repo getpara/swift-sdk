@@ -407,24 +407,19 @@ public enum ParaKycShareProvider: RawRepresentable, Codable, Sendable, Equatable
 }
 
 /// Result status returned by `shareKyc`.
-///
-/// `emailRequired`: the ramp needs an email and the account has none, so nothing was sent. Ask the user for one and
-/// call `shareKyc` again with `email`.
 public enum ParaKycShareStatus: RawRepresentable, Codable, Sendable, Equatable, Hashable, CaseIterable {
     case shared
     case failed
-    case emailRequired
     case unknown(String)
 
     public static var allCases: [ParaKycShareStatus] {
-        [.shared, .failed, .emailRequired]
+        [.shared, .failed]
     }
 
     public init?(rawValue: String) {
         switch rawValue {
         case "shared": self = .shared
         case "failed": self = .failed
-        case "email_required": self = .emailRequired
         default: self = .unknown(rawValue)
         }
     }
@@ -433,7 +428,6 @@ public enum ParaKycShareStatus: RawRepresentable, Codable, Sendable, Equatable, 
         switch self {
         case .shared: "shared"
         case .failed: "failed"
-        case .emailRequired: "email_required"
         case let .unknown(value): value
         }
     }
@@ -463,15 +457,6 @@ public enum ParaKycShareWithdrawalStatus: RawRepresentable, Codable, Sendable, E
     }
 }
 
-/// Where the user saw the consent wording before `shareKyc`. The server assumes `partnerUI` when a
-/// `consentVersion` is sent without a surface.
-public enum ParaKycShareConsentSurface: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
-    /// The app's own screen showed `ParaManager.getKycShareConsentText(provider:)`.
-    case partnerUI = "PARTNER_UI"
-    /// Para's modal showed the wording.
-    case paraModal = "PARA_MODAL"
-}
-
 /// Error codes the reusable KYC calls return. They appear in `ParaError.bridgeError` messages as
 /// `<message> (code: <code>, status: <status>)`.
 public enum ParaKycErrorCode {
@@ -485,10 +470,6 @@ public enum ParaKycErrorCode {
     public static let providerNotEnabled = "ONRAMP_PROVIDER_NOT_ENABLED"
     /// A share was requested before the user's verification was approved.
     public static let notApproved = "KYC_NOT_APPROVED"
-    /// The `email` sent with `shareKyc` isn't a valid address (status 400).
-    public static let shareEmailInvalid = "KYC_SHARE_EMAIL_INVALID"
-    /// The `consentVersion` sent with `shareKyc` isn't a version the server knows (status 400).
-    public static let consentVersionInvalid = "KYC_SHARE_CONSENT_VERSION_INVALID"
 }
 
 /// Response returned by `getKycStatus`.
@@ -528,28 +509,12 @@ public struct ParaKycSessionResult: Codable, Sendable, Equatable {
     }
 }
 
-/// Request parameters for `shareKyc`. Fields left `nil` are not sent.
+/// Request parameters for `shareKyc`.
 public struct ParaShareKycParams: Codable, Sendable, Equatable {
     public let provider: ParaKycShareProvider
-    /// The consent wording the user agreed to: `ParaManager.kycShareConsentVersion`, shown with
-    /// `ParaManager.getKycShareConsentText(provider:)`. Without it the share still runs, but the consent is recorded
-    /// as unattested.
-    public let consentVersion: String?
-    /// Where the wording was shown. The server assumes `.partnerUI` when a version comes without it.
-    public let consentSurface: ParaKycShareConsentSurface?
-    /// For an account with no email, after a share returned `.emailRequired`. Sent to the ramp only; Para doesn't keep it.
-    public let email: String?
 
-    public init(
-        provider: ParaKycShareProvider,
-        consentVersion: String? = nil,
-        consentSurface: ParaKycShareConsentSurface? = nil,
-        email: String? = nil
-    ) {
+    public init(provider: ParaKycShareProvider) {
         self.provider = provider
-        self.consentVersion = consentVersion
-        self.consentSurface = consentSurface
-        self.email = email
     }
 }
 
