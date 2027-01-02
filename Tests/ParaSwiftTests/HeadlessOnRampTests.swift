@@ -579,27 +579,13 @@ final class HeadlessOnRampTests: XCTestCase {
 
     // MARK: - Reusable KYC: hosted link, Stop sharing and deprecated sharing
 
-    func testShareKycParamsOmitNilEmailAndEncodeBridgeKeys() throws {
-        // A 2.12.0 caller sends only the provider.
-        let legacy = try encodedObject(ParaShareKycParams(provider: .banxa))
-        XCTAssertEqual(legacy.keys.sorted(), ["provider"])
-        XCTAssertEqual(legacy["provider"] as? String, "BANXA")
-
-        // Keys match core's `shareKyc` params (js-monorepo packages/core-sdk/src/types/coreApi.ts shareKyc).
-        let withEmail = try encodedObject(ParaShareKycParams(provider: .transak, email: "user@example.com"))
-        XCTAssertEqual(withEmail.keys.sorted(), ["email", "provider"])
-        XCTAssertEqual(withEmail["provider"] as? String, "TRANSAK")
-        XCTAssertEqual(withEmail["email"] as? String, "user@example.com")
+    func testShareKycParamsSendOnlyTheProvider() throws {
+        let params = try encodedObject(ParaShareKycParams(provider: .banxa))
+        XCTAssertEqual(params.keys.sorted(), ["provider"])
+        XCTAssertEqual(params["provider"] as? String, "BANXA")
     }
 
-    func testShareKycDecodesEmailRequiredAndKycShareModels() throws {
-        let emailRequired = try JSONDecoder().decode(
-            ParaShareKycResult.self,
-            from: Data(#"{"provider":"BANXA","status":"email_required"}"#.utf8)
-        )
-        XCTAssertEqual(emailRequired.status, .emailRequired)
-        XCTAssertEqual(ParaKycShareStatus.emailRequired.rawValue, "email_required")
-        XCTAssertTrue(ParaKycShareStatus.allCases.contains(.emailRequired))
+    func testKycShareModelsDecode() throws {
         XCTAssertEqual(ParaKycShareStatus(rawValue: "future_status"), .unknown("future_status"))
 
         let link = try JSONDecoder().decode(
@@ -627,11 +613,6 @@ final class HeadlessOnRampTests: XCTestCase {
     @MainActor
     func testParaManagerKycLinkWithdrawAndListBridgeCalls() async throws {
         let manager = MockHeadlessBridgeParaManager()
-
-        manager.stub("shareKyc") { _ in ["provider": "BANXA", "status": "email_required"] }
-        let needsEmail = try await manager.shareKyc(ParaShareKycParams(provider: .banxa))
-        XCTAssertEqual(needsEmail.status, .emailRequired)
-        XCTAssertNil(manager.recordedPayload(for: "shareKyc")?["email"])
 
         manager.stub("createKycLink") { _ in
             ["provider": "SUMSUB", "url": "https://in.sumsub.com/websdk/p/xyz", "expiresAt": "2026-12-14T12:00:00.000Z"]
@@ -662,23 +643,22 @@ final class HeadlessOnRampTests: XCTestCase {
         XCTAssertEqual(ParaKycErrorCode.providerFailed, "SUMSUB_REQUEST_FAILED")
         XCTAssertEqual(ParaKycErrorCode.providerNotEnabled, "ONRAMP_PROVIDER_NOT_ENABLED")
         XCTAssertEqual(ParaKycErrorCode.notApproved, "KYC_NOT_APPROVED")
-        XCTAssertEqual(ParaKycErrorCode.shareEmailInvalid, "KYC_SHARE_EMAIL_INVALID")
 
         let manager = CallbackDrivenParaManager()
-        let code = ParaKycErrorCode.shareEmailInvalid
-        let message = "email must be a valid email address"
+        let code = ParaKycErrorCode.notApproved
+        let message = "verification is not approved"
         manager.stub("shareKyc") { _, webView, reqId in
             webView.handleCallback(response: [
                 "method": "shareKyc",
                 "requestId": reqId,
-                "error": ["message": message, "code": code, "status": 400],
+                "error": ["message": message, "code": code, "status": 409],
             ])
         }
         do {
-            _ = try await manager.shareKyc(ParaShareKycParams(provider: .banxa, email: "nope"))
+            _ = try await manager.shareKyc(ParaShareKycParams(provider: .banxa))
             XCTFail("Expected shareKyc to throw \(code)")
         } catch let ParaError.bridgeError(formatted) {
-            XCTAssertEqual(formatted, "\(message) (code: \(code), status: 400)")
+            XCTAssertEqual(formatted, "\(message) (code: \(code), status: 409)")
             XCTAssertEqual(manager.consumeLastBridgeErrorPayload(matchingFormattedMessage: formatted)?.code, code)
         }
     }
